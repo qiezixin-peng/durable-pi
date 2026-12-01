@@ -20,7 +20,11 @@ const run = (command: string, args: string[]) => new Promise<{ stdout: string; s
   child.once("exit", (code) => code === 0 ? resolve({ stdout, stderr }) : reject(Error(stderr || stdout || `exit ${code}`)));
 });
 
-test("fast-forward script applies a frozen plan idempotently without running repository hooks", async () => {
+test("fast-forward script applies a frozen plan idempotently without running repository hooks", async (t) => {
+  if (process.platform !== "win32") {
+    t.skip("windows/apply-fast-forward.ps1 test requires Windows PowerShell");
+    return;
+  }
   const root = await mkdtemp(join(process.env.DPI_TEST_TEMP ?? tmpdir(), "dpi-fast-forward-"));
   const repository = join(root, "repository");
   execFileSync("git", ["init", repository], { stdio: "ignore" });

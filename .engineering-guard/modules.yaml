@@ -27,5 +27,6 @@ modules:
       - ".env.example"
       - ".gitignore"
       - ".engineering-guard/**"
+      - ".github/**"
     depends_on: []
     criticality: normal
