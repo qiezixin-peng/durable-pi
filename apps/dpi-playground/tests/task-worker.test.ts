@@ -2483,21 +2483,22 @@ test("Remote targets reject protected Antigravity even when advertised while ver
     // Simulate Codex circuit opened due to quota/rate exhaustion on remote Linux
     providerHealth.recordFailure("codex", "gpt-5.6-sol", { code: "PROVIDER_QUOTA", message: "quota exhausted" }, 0);
 
+    const baseNow = Date.now();
     tasks.enqueue("remote-failover", {
       id: "failover-task",
       title: "Continue remote build after Codex quota exhaustion",
       input: { kind: "agent.message", memberId: "linux-coder", content: "run build" },
-    });
+    }, baseNow);
     tasks.enqueue("remote-failover", {
       id: "direct-remote-ds",
       title: "Direct remote DeepSeek work",
       input: { kind: "agent.message", memberId: "linux-deepseek", content: "run tests" },
-    });
+    }, baseNow + 1);
     tasks.enqueue("remote-failover", {
       id: "direct-remote-antigravity",
       title: "Use the target device Antigravity CLI",
       input: { kind: "agent.message", memberId: "linux-antigravity", content: "review changes" },
-    });
+    }, baseNow + 2);
 
     const worker = new ProjectAgentTaskWorker(tasks, projects, devices, memories, {
       workerId: "remote-failover-worker",
