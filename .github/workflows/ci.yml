@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/dpi-sdk/package-lock.json
+            apps/dpi-backend/package-lock.json
+            apps/dpi-playground/package-lock.json
+            apps/dpi-tui/package-lock.json
+
+      - name: Install dpi-sdk dependencies
+        working-directory: apps/dpi-sdk
+        run: npm ci
+      - name: Check and test dpi-sdk
+        working-directory: apps/dpi-sdk
+        run: npm run check && npm test
+
+      - name: Install dpi-backend dependencies
+        working-directory: apps/dpi-backend
+        run: npm ci
+      - name: Check and test dpi-backend
+        working-directory: apps/dpi-backend
+        run: npm run check && npm test
+
+      - name: Install dpi-playground dependencies
+        working-directory: apps/dpi-playground
+        run: npm ci
+      - name: Build, lint, and test dpi-playground
+        working-directory: apps/dpi-playground
+        run: npm run build && npm run lint && npm test
+
+      - name: Install dpi-tui dependencies
+        working-directory: apps/dpi-tui
+        run: npm ci
+      - name: Check and test dpi-tui
+        working-directory: apps/dpi-tui
+        run: npm run check && npm test

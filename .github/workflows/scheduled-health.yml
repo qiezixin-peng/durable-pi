@@ -1,0 +1,110 @@
+name: Scheduled Health Check
+
+on:
+  schedule:
+    - cron: "0 1 * * 1" # 每周一北京时间 09:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    outputs:
+      status: ${{ steps.checks.outputs.status }}
+      summary: ${{ steps.checks.outputs.summary }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/dpi-sdk/package-lock.json
+            apps/dpi-backend/package-lock.json
+            apps/dpi-playground/package-lock.json
+            apps/dpi-tui/package-lock.json
+
+      - name: Install dpi-sdk dependencies
+        working-directory: apps/dpi-sdk
+        run: npm ci
+      - name: Install dpi-backend dependencies
+        working-directory: apps/dpi-backend
+        run: npm ci
+      - name: Install dpi-playground dependencies
+        working-directory: apps/dpi-playground
+        run: npm ci
+      - name: Install dpi-tui dependencies
+        working-directory: apps/dpi-tui
+        run: npm ci
+
+      - name: Run quality and test health checks
+        id: checks
+        shell: bash
+        run: |
+          set +e
+          summary_lines=""
+          failed=0
+
+          run_step() {
+            local label="$1"
+            local dir="$2"
+            shift 2
+            echo "::group::$label"
+            local out
+            out=$(cd "$dir" && "$@" 2>&1)
+            local rc=$?
+            printf '%s\n' "$out"
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              summary_lines+="- ✅ \`$label\` 通过"$'\n'
+            else
+              failed=1
+              local tail_out
+              tail_out=$(printf '%s\n' "$out" | tail -n 10 | tr '\r' ' ')
+              summary_lines+="- ❌ \`$label\` 失败 (exit $rc)"$'\n'
+              if [ -n "$tail_out" ]; then
+                summary_lines+='```text'$'\n'"$tail_out"$'\n''```'$'\n'
+              fi
+            fi
+          }
+
+          run_step "apps/dpi-sdk: npm run check" apps/dpi-sdk npm run check
+          run_step "apps/dpi-sdk: npm test" apps/dpi-sdk npm test
+          run_step "apps/dpi-backend: npm run check" apps/dpi-backend npm run check
+          run_step "apps/dpi-backend: npm test" apps/dpi-backend npm test
+          run_step "apps/dpi-playground: npm run build" apps/dpi-playground npm run build
+          run_step "apps/dpi-playground: npm run lint" apps/dpi-playground npm run lint
+          run_step "apps/dpi-playground: npm test" apps/dpi-playground npm test
+          run_step "apps/dpi-tui: npm run check" apps/dpi-tui npm run check
+          run_step "apps/dpi-tui: npm test" apps/dpi-tui npm test
+
+          if [ "$failed" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "summary<<EOF_HEALTH_SUMMARY_9F2A"
+            printf '%s' "$summary_lines"
+            echo "EOF_HEALTH_SUMMARY_9F2A"
+          } >> "$GITHUB_OUTPUT"
+
+          exit "$failed"
+
+  report-alert:
+    needs: health-check
+    if: ${{ always() && needs.health-check.result != 'cancelled' }}
+    permissions:
+      issues: write
+      contents: read
+    uses: qiezixin-peng/automation-kit/.github/workflows/ops-alert-upsert.yml@main
+    with:
+      alert_key: durable-pi-weekly-health
+      alert_title: "durable-pi 每周健康巡检失败"
+      check_status: ${{ needs.health-check.result == 'success' && needs.health-check.outputs.status == 'success' && 'success' || 'failure' }}
+      summary: ${{ needs.health-check.outputs.summary || '巡检环境安装或前置步骤执行失败，请查看运行日志。' }}
+      run_url: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
