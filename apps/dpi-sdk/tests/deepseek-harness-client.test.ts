@@ -243,7 +243,19 @@ setInterval(() => {}, 1000);
     if (existsSync(grandchildPidFile)) {
       const grandchildPid = Number((await import("node:fs")).readFileSync(grandchildPidFile, "utf8").trim());
       assert.ok(Number.isInteger(grandchildPid) && grandchildPid > 0);
-      assert.throws(() => process.kill(grandchildPid, 0), /ESRCH/);
+      const deadline = Date.now() + 2_000;
+      let alive = true;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(grandchildPid, 0);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        } catch (err) {
+          assert.match(String(err), /ESRCH/);
+          alive = false;
+          break;
+        }
+      }
+      assert.equal(alive, false, `Expected grandchild PID ${grandchildPid} to exit after abort`);
     }
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

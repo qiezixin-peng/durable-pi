@@ -2222,7 +2222,6 @@ export class ProjectAgentTaskWorker {
           request.abort();
         }, lease.timeoutMs)
       : undefined;
-    timeout?.unref?.();
     const heartbeat = setInterval(() => {
       try {
         this.tasks.heartbeat(lease.id, this.workerId, lease.fenceEpoch, this.leaseMs);
@@ -2231,7 +2230,6 @@ export class ProjectAgentTaskWorker {
         request.abort();
       }
     }, Math.max(1_000, Math.floor(this.leaseMs / 3)));
-    heartbeat.unref?.();
     try {
       if (!this.resolveSupersededApproval(lease)) return true;
       const executionHash = executionRequestSha256(lease);
