@@ -75,6 +75,8 @@ export interface DurableProjectMcpOptions {
   dshHome?: string;
   /** Optional injectable SSH executor for controlled remote workspace operations. */
   remoteSshExecutor?: RemoteSshExecutor;
+  /** Restricts exposed project MCP tools. `"cross-device"` exposes only folder-binding and controlled-SSH tools. */
+  toolProfile?: "full" | "cross-device";
   t3EnvironmentLister?: () => Promise<Array<{
     environmentId: string;
     status?: string;
@@ -900,6 +902,14 @@ const NON_COORDINATOR_PROJECT_TOOLS = new Set([
   "remote_run_command",
 ]);
 
+const CROSS_DEVICE_PROJECT_TOOLS = new Set([
+  "list_durable_data_folders",
+  "bind_durable_data_folder",
+  "remote_write_file",
+  "remote_apply_patch",
+  "remote_run_command",
+]);
+
 /** Project-scoped MCP facade used by T3 threads. Every mutation is bounded, idempotent and role checked. */
 export class DurableProjectMcpServer {
   private readonly projects: ProjectRegistry;
@@ -913,6 +923,9 @@ export class DurableProjectMcpServer {
   private returns?: ProjectReturnStore;
 
   constructor(private readonly options: DurableProjectMcpOptions = {}) {
+    if (options.toolProfile !== undefined && options.toolProfile !== "full" && options.toolProfile !== "cross-device") {
+      throw Error(`Unsupported Durable Pi MCP tool profile: ${String(options.toolProfile)}`);
+    }
     const databasePath = options.databasePath ?? `${dpiHome()}${sep}projects.sqlite`;
     this.projects = new ProjectRegistry(databasePath);
     this.tasks = new ProjectTaskStore(databasePath);
@@ -978,11 +991,12 @@ export class DurableProjectMcpServer {
           return { jsonrpc: "2.0", id, result: {} };
         case "tools/list":
           {
+            const crossDeviceOnly = this.options.toolProfile === "cross-device";
             let context = this.currentContext();
             if (context && this.options.exactWorkspaceInitialization &&
                 normalizedPath(context.member.cwd ?? "") !== normalizedPath(this.options.cwd ?? process.cwd()))
               context = undefined;
-            if (!context && this.options.autoInitialize) {
+            if (!context && !crossDeviceOnly && this.options.autoInitialize) {
               const initialized = await this.initializeProject({});
               if (!("isError" in initialized && initialized.isError === true)) context = this.currentContext();
             }
@@ -991,12 +1005,13 @@ export class DurableProjectMcpServer {
                 (coordinator(context.member) || memberRoleCanWrite(context.member.role, context.member.permissionProfile)),
             );
             const tools = !context
-              ? [DATA_SOURCE_OPTIONS_TOOL, BOOTSTRAP_TOOL]
+              ? (crossDeviceOnly ? [] : [DATA_SOURCE_OPTIONS_TOOL, BOOTSTRAP_TOOL])
               : (coordinator(context.member)
                   ? [...PROJECT_TOOLS]
                   : PROJECT_TOOLS.filter((tool) => NON_COORDINATOR_PROJECT_TOOLS.has(tool.name))
                 ).filter((tool) =>
-                  canWriteRemote || (tool.name !== "remote_write_file" && tool.name !== "remote_apply_patch"),
+                  (canWriteRemote || (tool.name !== "remote_write_file" && tool.name !== "remote_apply_patch")) &&
+                  (!crossDeviceOnly || CROSS_DEVICE_PROJECT_TOOLS.has(tool.name)),
                 );
           return {
             jsonrpc: "2.0",
@@ -1008,6 +1023,13 @@ export class DurableProjectMcpServer {
           const params = object(request.params, "tools/call params");
           const name = typeof params.name === "string" ? params.name : "";
           const args = params.arguments === undefined ? {} : object(params.arguments, "tool arguments");
+          if (this.options.toolProfile === "cross-device" && !CROSS_DEVICE_PROJECT_TOOLS.has(name)) {
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: toolError(`Tool ${name} is not enabled in the cross-device MCP profile`),
+            };
+          }
           const context = this.currentContext();
           if (name === DATA_SOURCE_OPTIONS_TOOL.name) {
             if (context) return { jsonrpc: "2.0", id, result: toolError("Data-source onboarding options are unavailable after project initialization") };

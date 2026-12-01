@@ -42,9 +42,12 @@ Generated runtime credentials are preserved when setup is rerun.
   reasoning and fast service tier. Fallback never crosses Providers. Antigravity keeps its current interactive
   model and may delegate outward to Codex or DeepSeek; the selected Provider then owns the complete chain, and
   no Durable worker, fallback or remote scheduler may route back to Antigravity or access its OAuth/session.
-  On Windows, `windows/sync-t3-antigravity-usage-token.ps1` mirrors only the existing refresh material needed by T3's
-  isolated, read-only quota probe. It never signs in, signs out, deletes, or overwrites the CLI credential; startup
-  repeats the sync so a later CLI re-authentication is reflected in T3 Usage.
+  Startup does not automatically mirror Antigravity OAuth or usage tokens into T3, keeping all Antigravity
+  credentials strictly inside the official CLI.
+  `scripts/configure-antigravity-plugin.mjs` optionally syncs a standalone Antigravity plugin
+  (`plugins/durable-pi-orchestration/`) for same-provider subagent inheritance and controlled cross-device access
+  (`DPI_MCP_TOOL_PROFILE=cross-device`, fail-closed when the MCP bundle is missing or outdated) without modifying
+  `config.json`; set `DPI_ANTIGRAVITY_PLUGIN_SYNC=0` to disable automatic startup sync.
 - **Retention:** backup, Artifact and memory expiry intervals.
 
 `DPI_DATA_ROOT_MAPPINGS_JSON` only generates routing guidance. It does not grant file access. Actual read access still

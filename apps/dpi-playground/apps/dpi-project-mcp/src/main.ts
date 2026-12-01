@@ -8,6 +8,10 @@ import {
 import { T3CodeClient } from "../../../../dpi-sdk/src/node/t3-code.js";
 
 const t3 = new T3CodeClient({ timeoutMs: 10_000 });
+const rawToolProfile = process.env.DPI_MCP_TOOL_PROFILE?.trim();
+if (rawToolProfile && rawToolProfile !== "full" && rawToolProfile !== "cross-device") {
+  throw Error(`Unsupported DPI_MCP_TOOL_PROFILE: ${rawToolProfile}`);
+}
 
 const server = new DurableProjectMcpServer({
   cwd: process.cwd(),
@@ -20,6 +24,7 @@ const server = new DurableProjectMcpServer({
   returnScriptPath: process.env.DPI_RETURN_SCRIPT,
   integrationScriptPath: process.env.DPI_INTEGRATION_SCRIPT,
   autoInitialize: process.env.DPI_AUTO_INITIALIZE === "1",
+  ...(rawToolProfile ? { toolProfile: rawToolProfile as "full" | "cross-device" } : {}),
   t3EnvironmentLister: () => t3.listEnvironments(),
 });
 const dataServer = new ReadOnlyDataSourceMcpServer({

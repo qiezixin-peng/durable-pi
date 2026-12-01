@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -2105,5 +2106,290 @@ test("project MCP exposes protected Antigravity and Durable DeepSeek, inherits r
     );
   } finally {
     server.close();
+  }
+});
+
+test("project MCP cross-device profile restricts tools and executes controlled SSH workspace flow", async () => {
+  const root = await mkdtemp(join(process.env.DPI_TEST_TEMP ?? tmpdir(), "durable-pi-cross-device-mcp-"));
+  const unmanagedDir = join(root, "unmanaged");
+  const workspace = join(root, "workspace");
+  const localSourceRoot = join(root, "local-source");
+  const localRepoDir = join(localSourceRoot, "repo");
+  const remoteLocalDir = join(root, "remote-linux");
+  const grantedDir = join(remoteLocalDir, "repo");
+  await mkdir(unmanagedDir, { recursive: true });
+  await mkdir(workspace, { recursive: true });
+  await mkdir(localRepoDir, { recursive: true });
+  await mkdir(grantedDir, { recursive: true });
+
+  const database = join(root, "projects.sqlite");
+  const catalogPath = join(root, "data-sources.json");
+  await writeFile(
+    catalogPath,
+    JSON.stringify({
+      version: 1,
+      sources: [
+        {
+          id: "local-box",
+          label: "Local Box",
+          device: "windows-a",
+          root: localSourceRoot,
+          projectIds: ["p-cross"],
+          projectPaths: { "p-cross": [] },
+          readOnly: true,
+        },
+        {
+          id: "linux-home",
+          label: "Linux Home",
+          device: "linux-box",
+          root: remoteLocalDir,
+          sshHost: "durable-linux",
+          remoteRoot: "/srv/remote-linux",
+          remotePlatform: "posix",
+          projectIds: ["p-cross"],
+          projectPaths: { "p-cross": ["repo"] },
+          readOnly: true,
+        },
+      ],
+    }),
+    "utf8",
+  );
+
+  const projects = new ProjectRegistry(database);
+  projects.create({ id: "p-cross", name: "Cross Device", autonomyMode: "AUTHORIZED_AUTONOMY" });
+  projects.addMember("p-cross", {
+    id: "coord-cross",
+    deviceId: "local-t3",
+    sessionId: "t3-code",
+    agentId: "coord-cross",
+    name: "Coordinator",
+    role: "coordinator",
+    permissionProfile: "WORKSPACE_WRITE",
+    executor: "codex",
+    model: "gpt-5.6-sol",
+    cwd: workspace,
+  });
+  projects.close();
+
+  const stubRemoteExecutor = async (input: { command: string }) => {
+    const match = /'([A-Za-z0-9_-]+)'\s*$/.exec(input.command.trim());
+    assert.ok(match, `Expected base64url payload in remote command: ${input.command}`);
+    const payload = JSON.parse(Buffer.from(match[1]!, "base64url").toString("utf8")) as {
+      op: string;
+      root?: string;
+      path?: string;
+      content?: string;
+      edits?: Array<{ target: string; replacement: string; replaceAll?: boolean }>;
+      cwd?: string;
+      command?: string;
+    };
+    assert.equal(payload.root, "/srv/remote-linux");
+    if (payload.op === "write_file") {
+      const target = join(remoteLocalDir, payload.path!);
+      const existed = existsSync(target);
+      await writeFile(target, payload.content!, "utf8");
+      const bytes = Buffer.from(payload.content!, "utf8");
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          sizeBytes: bytes.byteLength,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          created: !existed,
+        }),
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    if (payload.op === "apply_patch") {
+      const target = join(remoteLocalDir, payload.path!);
+      let text = await readFile(target, "utf8");
+      let applied = 0;
+      for (const hunk of payload.edits!) {
+        text = hunk.replaceAll
+          ? text.replaceAll(hunk.target, hunk.replacement)
+          : text.replace(hunk.target, hunk.replacement);
+        applied += 1;
+      }
+      await writeFile(target, text, "utf8");
+      const bytes = Buffer.from(text, "utf8");
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          sizeBytes: bytes.byteLength,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          replacementsApplied: applied,
+        }),
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    if (payload.op === "run_command") {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          exitCode: 0,
+          timedOut: false,
+          stdout: `ran:${payload.cwd}:${payload.command}`,
+          stderr: "",
+          truncated: false,
+        }),
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    throw Error(`Unexpected op: ${payload.op}`);
+  };
+
+  assert.throws(
+    () =>
+      new DurableProjectMcpServer({
+        cwd: workspace,
+        databasePath: database,
+        dataSourceCatalogPath: catalogPath,
+        toolProfile: "invalid" as "full",
+      }),
+    /Unsupported Durable Pi MCP tool profile/,
+  );
+
+  const unmanagedServer = new DurableProjectMcpServer({
+    cwd: unmanagedDir,
+    databasePath: database,
+    dataSourceCatalogPath: catalogPath,
+    autoInitialize: true,
+    toolProfile: "cross-device",
+  });
+  const managedServer = new DurableProjectMcpServer({
+    cwd: workspace,
+    databasePath: database,
+    dataSourceCatalogPath: catalogPath,
+    toolProfile: "cross-device",
+    remoteSshExecutor: stubRemoteExecutor,
+  });
+
+  try {
+    // Unmanaged workspace exposes zero tools and never auto-initializes.
+    const unmanagedList = await unmanagedServer.handle({ jsonrpc: "2.0", id: "unm-list", method: "tools/list" });
+    assert.deepEqual((unmanagedList?.result as { tools: unknown[] }).tools, []);
+
+    for (const toolName of ["initialize_durable_project", "list_durable_data_source_options"]) {
+      const blocked = await unmanagedServer.handle({
+        jsonrpc: "2.0",
+        id: `unm-${toolName}`,
+        method: "tools/call",
+        params: { name: toolName, arguments: {} },
+      });
+      assert.equal((blocked?.result as { isError: boolean }).isError, true);
+      assert.match(
+        (blocked?.result as { content: Array<{ text: string }> }).content[0]!.text,
+        /not enabled in the cross-device MCP profile/,
+      );
+    }
+
+    // Managed workspace exposes ONLY the 5 cross-device tools.
+    const listed = await managedServer.handle({ jsonrpc: "2.0", id: "m-list", method: "tools/list" });
+    const toolNames = (listed?.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
+    assert.deepEqual(toolNames, [
+      "list_durable_data_folders",
+      "bind_durable_data_folder",
+      "remote_write_file",
+      "remote_apply_patch",
+      "remote_run_command",
+    ]);
+
+    for (const disallowed of [
+      "route_coordinator_work",
+      "delegate_durable_task",
+      "materialize_durable_agent",
+      "get_durable_project",
+    ]) {
+      const denied = await managedServer.handle({
+        jsonrpc: "2.0",
+        id: `deny-${disallowed}`,
+        method: "tools/call",
+        params: { name: disallowed, arguments: {} },
+      });
+      assert.equal((denied?.result as { isError: boolean }).isError, true);
+      assert.match(
+        (denied?.result as { content: Array<{ text: string }> }).content[0]!.text,
+        /not enabled in the cross-device MCP profile/,
+      );
+    }
+
+    // Grant folder on local source and run write -> patch -> command end-to-end on remote SSH source.
+    const bound = await managedServer.handle({
+      jsonrpc: "2.0",
+      id: "bind-repo",
+      method: "tools/call",
+      params: {
+        name: "bind_durable_data_folder",
+        arguments: { request_id: "bind-repo-1", source_id: "local-box", path: "repo" },
+      },
+    });
+    assert.equal((bound?.result as { isError?: boolean }).isError, undefined);
+    assert.deepEqual(
+      (bound?.result as { structuredContent: { folders: string[] } }).structuredContent.folders,
+      ["repo"],
+    );
+
+    const folders = await managedServer.handle({
+      jsonrpc: "2.0",
+      id: "list-folders",
+      method: "tools/call",
+      params: { name: "list_durable_data_folders", arguments: {} },
+    });
+    assert.deepEqual(
+      (folders?.result as { structuredContent: { sources: Array<{ sourceId: string; folders: string[] }> } })
+        .structuredContent.sources.map((s) => ({ sourceId: s.sourceId, folders: s.folders })),
+      [
+        { sourceId: "local-box", folders: ["repo"] },
+        { sourceId: "linux-home", folders: ["repo"] },
+      ],
+    );
+
+    const written = await managedServer.handle({
+      jsonrpc: "2.0",
+      id: "write-remote",
+      method: "tools/call",
+      params: {
+        name: "remote_write_file",
+        arguments: { source_id: "linux-home", path: "repo/hello.txt", content: "alpha\n" },
+      },
+    });
+    assert.equal((written?.result as { isError?: boolean }).isError, undefined);
+
+    const patched = await managedServer.handle({
+      jsonrpc: "2.0",
+      id: "patch-remote",
+      method: "tools/call",
+      params: {
+        name: "remote_apply_patch",
+        arguments: {
+          source_id: "linux-home",
+          path: "repo/hello.txt",
+          edits: [{ target: "alpha", replacement: "beta" }],
+        },
+      },
+    });
+    assert.equal((patched?.result as { isError?: boolean }).isError, undefined);
+    assert.equal(await readFile(join(grantedDir, "hello.txt"), "utf8"), "beta\n");
+
+    const ran = await managedServer.handle({
+      jsonrpc: "2.0",
+      id: "run-remote",
+      method: "tools/call",
+      params: {
+        name: "remote_run_command",
+        arguments: { source_id: "linux-home", cwd: "repo", command: "npm test" },
+      },
+    });
+    assert.equal((ran?.result as { isError?: boolean }).isError, undefined);
+    assert.equal(
+      (ran?.result as { structuredContent: { stdout: string } }).structuredContent.stdout,
+      "ran:repo:npm test",
+    );
+  } finally {
+    unmanagedServer.close();
+    managedServer.close();
+    await rm(root, { recursive: true, force: true });
   }
 });

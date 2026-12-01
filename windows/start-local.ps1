@@ -64,6 +64,18 @@ if ($env:DPI_T3_RUNTIME -eq '1') {
   if (Test-Path -LiteralPath $mcpBundle) {
     & (Join-Path $PSScriptRoot 'configure-codex-durable-mcp.ps1') -RuntimeRoot $repoRoot | Out-Null
   }
+  $antigravityPluginSync = Join-Path $repoRoot 'scripts\configure-antigravity-plugin.mjs'
+  if ($env:DPI_ANTIGRAVITY_PLUGIN_SYNC -ne '0' -and (Test-Path -LiteralPath $antigravityPluginSync)) {
+    $pluginLog = Join-Path $logDir 'antigravity-plugin-sync.log'
+    try {
+      & node $antigravityPluginSync --runtime-root $repoRoot *>> $pluginLog
+      if ($LASTEXITCODE -ne 0) {
+        Add-Content -LiteralPath $pluginLog -Value "Antigravity plugin sync exited with code $LASTEXITCODE; platform startup continues."
+      }
+    } catch {
+      Add-Content -LiteralPath $pluginLog -Value ("Antigravity plugin sync failed; platform startup continues: " + $_.Exception.Message)
+    }
+  }
   if (-not (Get-Command t3 -ErrorAction SilentlyContinue)) {
     throw 'T3 Code CLI is required while DPI_T3_RUNTIME=1.'
   }
@@ -83,16 +95,9 @@ if ($env:DPI_T3_RUNTIME -eq '1') {
     $providerParams.EnablePiWorker = $true
   }
   $providerChanged = & (Join-Path $PSScriptRoot 'configure-t3-worker-provider.ps1') @providerParams
-  $antigravityUsageSync = Join-Path $PSScriptRoot 'sync-t3-antigravity-usage-token.ps1'
-  if (-not [string]::IsNullOrWhiteSpace($providerParams.AntigravityBinaryPath) -and
-      (Test-Path -LiteralPath $antigravityUsageSync)) {
-    try {
-      & $antigravityUsageSync -InstanceId 'antigravity' *>> (Join-Path $logDir 'antigravity-usage-sync.log')
-    } catch {
-      Add-Content -LiteralPath (Join-Path $logDir 'antigravity-usage-sync.log') `
-        -Value ("Antigravity usage sync failed without changing the CLI login: " + $_.Exception.Message)
-    }
-  }
+  # Antigravity OAuth/usage token mirroring is intentionally disabled so Durable Pi
+  # never reads Windows Credential Manager or calls Google OAuth endpoints outside
+  # the official Antigravity CLI.
   if ($providerChanged -eq $true) {
     & t3 service restart | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'T3 service restart failed after configuring the worker Provider.' }
