@@ -103,9 +103,12 @@ test("configure-antigravity-plugin supports dry-run, fail-closed MCP checks, ato
 
     const manifest = JSON.parse(await readFile(join(pluginDir, "plugin.json"), "utf8")) as Record<string, unknown>;
     assert.equal(manifest.name, PLUGIN_NAME);
+    assert.equal(manifest.version, "0.1.1");
     assert.equal("disabled" in manifest, false);
 
     const rules = await readFile(join(pluginDir, "rules", "AGENTS.md"), "utf8");
+    assert.match(rules, /prefer T3 `delegate_task`/);
+    assert.match(rules, /overrides the default preference/i);
     assert.match(rules, /invoke_subagent/);
     assert.match(rules, /Model: "inherit"/);
     assert.match(rules, /delegate_task/);

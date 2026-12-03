@@ -24,7 +24,7 @@ const PLUGIN_MANIFEST = {
   displayName: "Durable Pi Antigravity Orchestration & Cross-Device Bridge",
   description:
     "Automatic same-provider subagent orchestration, read-only durable-data discovery, and controlled cross-device SSH workspace fallback without touching OAuth credentials or config.json.",
-  version: "0.1.0",
+  version: "0.1.1",
 };
 
 const PLUGIN_RULES_MARKDOWN = `# Durable Pi Antigravity Orchestration & Cross-Device Rules
@@ -35,11 +35,11 @@ const PLUGIN_RULES_MARKDOWN = `# Durable Pi Antigravity Orchestration & Cross-De
 - Automatically spawn the smallest useful set of subagents (without waiting for the user to ask) when a request has **2 or more independent workstreams** (parallel inspection, multi-module or multi-repo work, parallel implementation) or **substantive changes requiring independent verification or code review**.
 - Clearly report child subagent launches, completions, failures, and blocks in the parent thread.
 
-## 2. Strict Same-Provider & Same-Model Inheritance
+## 2. Strict Same-Provider & Same-Model Inheritance (Visible T3 Subagents First)
 
 - By default, child subagents **inherit the parent's Provider and exact model**. Never silently switch Providers or models.
-- For local parallel research, review, or implementation, prefer Antigravity native \`invoke_subagent\` with \`Model: "inherit"\` (\`research\` for read-only exploration, \`self\` with \`Workspace: "share"\` when isolated parallel edits are needed).
-- Use T3 \`delegate_task\` inheriting the parent's \`providerInstanceId\` and \`model\` when an isolated Git worktree (\`isolation: "worktree"\`) or a separately visible T3 background child thread is needed.
+- For parallel research, multi-module or multi-repo inspection, parallel implementation, independent verification/review, or isolated Git worktree work, **prefer T3 \`delegate_task\`** so every child subagent appears as a separately visible child thread in the T3 sidebar. This user rule overrides the default preference for hidden native subagents: call \`orchestrator_capabilities\` once before the first \`delegate_task\`, keep the parent's exact \`providerInstanceId\` and \`model\`, use \`isolation: "worktree"\` when parallel edits need isolation, and wait for completion notifications instead of polling \`task_status\`.
+- Keep Antigravity native \`invoke_subagent\` (with \`Model: "inherit"\`) only as a lightweight fallback when T3 \`delegate_task\` is unavailable or the user explicitly asks for an in-process hidden subagent.
 - Switch a child to another Provider or model (such as DeepSeek or Codex) **only** when the user explicitly requests it.
 
 ## 3. Cross-Device Read & Quota-Fallback Editing
