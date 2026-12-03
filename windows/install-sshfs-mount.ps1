@@ -11,8 +11,10 @@ $ErrorActionPreference = 'Stop'
 $runner = Join-Path $PSScriptRoot 'keep-sshfs-mount.ps1'
 if (-not (Test-Path -LiteralPath $runner)) { throw "Mount runner is missing: $runner" }
 
-$arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`" -HostAlias `"$HostAlias`" -RemoteUser `"$RemoteUser`" -DriveLetter `"$DriveLetter`" -VolumeName `"$VolumeName`""
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$arguments = "--headless `"$powershell`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`" -HostAlias `"$HostAlias`" -RemoteUser `"$RemoteUser`" -DriveLetter `"$DriveLetter`" -VolumeName `"$VolumeName`""
+$action = New-ScheduledTaskAction -Execute $conhost -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries `
