@@ -15,22 +15,22 @@
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts"
   },
   "dependencies": {
-    "dompurify": "^3.2.0",
-    "express": "^5.1.0",
+    "dompurify": "^3.5.0",
+    "express": "^5.3.0",
     "lucide-vue-next": "^0.468.0",
     "marked": "^17.0.0",
-    "vue": "3.5.43"
+    "vue": "3.5.46"
   },
   "devDependencies": {
     "@playwright/test": "latest",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "latest",
-    "oxfmt": "0.72.0",
-    "oxlint": "1.87.0",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
     "tsx": "latest",
     "typescript": "5.9.3",
-    "vite": "8.3.8",
+    "vite": "8.4.0",
     "vue-tsc": "3.3.14"
   },
   "allowScripts": {
