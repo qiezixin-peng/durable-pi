@@ -24,7 +24,7 @@
   "devDependencies": {
     "@playwright/test": "latest",
     "@types/express": "^5.0.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "latest",
     "oxfmt": "0.72.0",
     "oxlint": "1.87.0",
