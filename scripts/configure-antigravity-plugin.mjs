@@ -24,7 +24,7 @@ const PLUGIN_MANIFEST = {
   displayName: "Durable Pi Antigravity Orchestration & Cross-Device Bridge",
   description:
     "Automatic same-provider subagent orchestration, read-only durable-data discovery, and controlled cross-device SSH workspace fallback without touching OAuth credentials or config.json.",
-  version: "0.1.1",
+  version: "0.1.2",
 };
 
 const PLUGIN_RULES_MARKDOWN = `# Durable Pi Antigravity Orchestration & Cross-Device Rules
@@ -53,6 +53,13 @@ const PLUGIN_RULES_MARKDOWN = `# Durable Pi Antigravity Orchestration & Cross-De
 
 - Never modify \`config.json\`, read OAuth tokens, or call external OAuth refresh endpoints.
 - Never allow Codex, DeepSeek, or Durable Pi background schedulers/fallbacks to invoke Antigravity or access its OAuth session.
+
+## 5. Session-Scoped Secret Reuse (Avoid Repeated Password Prompts)
+
+- When a task needs a password, token, or credential for a target via T3 \`request_secret\` with \`delivery: "file"\`, request it **once per thread** and **reuse that exact secret file path** across follow-up commands, retries, and debugging iterations within the same conversation.
+- Before calling \`request_secret\` again for the same target in the same thread, first check whether the previously returned secret file still exists (e.g., \`Test-Path\` / \`test -f\`); only re-request if the file is missing/expired, authentication fails due to a changed/wrong credential, or the user explicitly asks to enter a new secret.
+- Do not delete a session-scoped secret file inside an intermediate script's \`finally\` block if subsequent steps or retries in the same task may still need it; never read/print/echo secret plaintext to stdout, logs, code, or chat, and never reuse secret files from an older/unrelated thread.
+- For repeated SSH operations against the same host, prefer existing SSH keys/aliases (or offer to install key-based auth once with user consent) instead of prompting for the SSH password on every command.
 `;
 
 function lstatOrNull(targetPath) {

@@ -103,7 +103,7 @@ test("configure-antigravity-plugin supports dry-run, fail-closed MCP checks, ato
 
     const manifest = JSON.parse(await readFile(join(pluginDir, "plugin.json"), "utf8")) as Record<string, unknown>;
     assert.equal(manifest.name, PLUGIN_NAME);
-    assert.equal(manifest.version, "0.1.1");
+    assert.equal(manifest.version, "0.1.2");
     assert.equal("disabled" in manifest, false);
 
     const rules = await readFile(join(pluginDir, "rules", "AGENTS.md"), "utf8");
@@ -115,6 +115,9 @@ test("configure-antigravity-plugin supports dry-run, fail-closed MCP checks, ato
     assert.match(rules, /durable-data/);
     assert.match(rules, /bind_durable_data_folder/);
     assert.match(rules, /remote_write_file/);
+    assert.match(rules, /Session-Scoped Secret Reuse/);
+    assert.match(rules, /request_secret/);
+    assert.match(rules, /reuse that exact secret file path/i);
 
     const mcpConfig = JSON.parse(await readFile(join(pluginDir, "mcp_config.json"), "utf8")) as {
       mcpServers: {
