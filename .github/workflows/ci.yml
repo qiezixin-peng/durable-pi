@@ -24,6 +24,9 @@ jobs:
             apps/dpi-playground/package-lock.json
             apps/dpi-tui/package-lock.json
 
+      - name: Check agent instructions for machine-specific absolute paths
+        run: bash scripts/check_abs_paths.sh
+
       - name: Install dpi-sdk dependencies
         working-directory: apps/dpi-sdk
         run: npm ci
